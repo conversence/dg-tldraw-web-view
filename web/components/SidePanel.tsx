@@ -27,6 +27,40 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
   const jumpTo = useJumpToNode(editor);
   const searchRef = useRef<HTMLInputElement>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  // The panel width is the user's to set: drag its left edge. It is remembered per browser.
+  const [width, setWidth] = useState(420);
+  useEffect(() => {
+    const saved = Number(localStorage.getItem("dg-panel-width"));
+    if (saved >= 320 && saved <= 900) requestAnimationFrame(() => setWidth(saved));
+  }, []);
+  // Pointer capture keeps the drag going while the pointer is over the canvas, which would otherwise take the events.
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  const clampWidth = (w: number) => Math.min(Math.max(w, 320), Math.min(900, window.innerWidth - 240));
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, w: width };
+  };
+  const moveResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (drag.current) setWidth(clampWidth(drag.current.w + (drag.current.x - e.clientX)));
+  };
+  const endResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const w = clampWidth(drag.current.w + (drag.current.x - e.clientX));
+    drag.current = null;
+    localStorage.setItem("dg-panel-width", String(w));
+  };
+  // Keyboard resize (#21): arrows move the edge (Shift for bigger steps), Home and End jump to the limits.
+  const keyResize = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 80 : 20;
+    const next =
+      e.key === "ArrowLeft" ? width + step : e.key === "ArrowRight" ? width - step : e.key === "Home" ? 320 : e.key === "End" ? 900 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const w = clampWidth(next);
+    setWidth(w);
+    localStorage.setItem("dg-panel-width", String(w));
+  };
 
   // "/" opens Explore and focuses the search box, unless the user is typing somewhere.
   useEffect(() => {
@@ -61,7 +95,23 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
   }
 
   return (
-    <aside className="flex w-[min(420px,100vw)] shrink-0 flex-col border-l border-[var(--dg-line)] bg-[var(--dg-bg)]">
+    <aside style={{ width: `min(${width}px, 100vw)` }} className="relative flex shrink-0 flex-col overflow-x-hidden border-l border-[var(--dg-line)] bg-[var(--dg-bg)]">
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the side panel"
+        aria-valuenow={width}
+        aria-valuemin={320}
+        aria-valuemax={900}
+        tabIndex={0}
+        title="Drag to resize, or focus and use the arrow keys"
+        onKeyDown={keyResize}
+        onPointerDown={startResize}
+        onPointerMove={moveResize}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+        className="absolute inset-y-0 left-0 z-30 w-1.5 cursor-col-resize touch-none outline-none hover:bg-[var(--dg-accent)]/30 focus-visible:bg-[var(--dg-accent)]/50"
+      />
       <div className="flex items-end border-b border-[var(--dg-line)] px-2" role="tablist">
         {TABS.map((t) => (
           <button
@@ -79,15 +129,19 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
         ))}
         <span className="flex-1" />
         <div className="flex items-center gap-1 pb-1.5">
-          <button
-            type="button"
-            onClick={() => setInfoOpen(true)}
-            className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--dg-line)] bg-white font-serif text-xs italic text-[var(--dg-muted)] hover:text-[var(--dg-ink)]"
-            aria-label="How to use this board"
-            title="How to use this board"
-          >
-            i
-          </button>
+          <span className="group relative">
+            <button
+              type="button"
+              onClick={() => setInfoOpen(true)}
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--dg-line)] bg-white font-serif text-xs italic text-[var(--dg-muted)] hover:text-[var(--dg-ink)]"
+              aria-label="How to use this board"
+            >
+              i
+            </button>
+            <span className="pointer-events-none absolute right-0 top-8 z-50 hidden w-[22rem] max-w-[90vw] rounded-lg border border-[var(--dg-line)] bg-white p-3 shadow-lg group-hover:block group-focus-within:block">
+              <HowTo />
+            </span>
+          </span>
           <button
             type="button"
             onClick={() => setPanelOpen(false)}
@@ -105,7 +159,7 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
         <ExplorePane ref={searchRef} editor={editor} placed={placed} jumpTo={jumpTo} />
       </div>
       {tab === "node" && (
-        <div ref={nodeScrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3" role="tabpanel">
+        <div ref={nodeScrollRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-3" role="tabpanel">
           <NodePane editor={editor} placed={placed} jumpTo={jumpTo} />
         </div>
       )}
@@ -115,7 +169,24 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
   );
 }
 
-/** Placeholder: instructions for participants go here later. */
+const HOW_TO = [
+  "Drag Questions, Claims, Evidence and Caveats from the Explore tab onto the canvas, then move them around.",
+  "Link nodes with the arrow tool in the bottom menu. The same menu has buttons for panning, drawing, erasing, text and sticky notes.",
+  "Zoom in and out with your mouse or trackpad. Claim a corner of the canvas for your group’s work.",
+  "To change colors, lines, borders and size, use the scribble-shaped square button at the far right of the menu.",
+  "Organize the graph in levels. Claims answer Questions. Evidence supports or refutes Claims. Caveats are limits that qualify Evidence.",
+];
+
+function HowTo() {
+  return (
+    <ol className="list-decimal space-y-2 pl-5 text-sm leading-snug">
+      {HOW_TO.map((t) => (
+        <li key={t}>{t}</li>
+      ))}
+    </ol>
+  );
+}
+
 function InfoModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -128,7 +199,7 @@ function InfoModal({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="dg-info-title"
-        className="w-full max-w-md rounded-xl border border-[var(--dg-line)] bg-white p-5 shadow-xl"
+        className="w-full max-w-lg rounded-xl border border-[var(--dg-line)] bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -139,7 +210,9 @@ function InfoModal({ onClose }: { onClose: () => void }) {
             ✕
           </button>
         </div>
-        <p className="mt-3 text-sm text-[var(--dg-muted)]">Instructions coming soon.</p>
+        <div className="mt-3">
+          <HowTo />
+        </div>
       </div>
     </div>
   );

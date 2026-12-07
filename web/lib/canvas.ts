@@ -74,6 +74,24 @@ export function addNodeShape(
   return id;
 }
 
+/** Place several nodes in a grid centred on the viewport, then select them all. */
+export function addNodeShapes(editor: Editor, index: GraphIndex, nodes: GraphNode[]) {
+  if (!nodes.length) return;
+  const gap = 24;
+  const sizes = nodes.map((n) => defaultNodeShapeSize(n.type));
+  const cw = Math.max(...sizes.map((s) => s.w)) + gap;
+  const ch = Math.max(...sizes.map((s) => s.h)) + gap;
+  const cols = Math.min(nodes.length, 4);
+  const rows = Math.ceil(nodes.length / cols);
+  const c = editor.getViewportPageBounds().center;
+  const x0 = c.x - (cols * cw - gap) / 2;
+  const y0 = c.y - (rows * ch - gap) / 2;
+  const ids = nodes.map((n, i) =>
+    addNodeShape(editor, index, n, { near: { x: x0 + (i % cols) * cw, y: y0 + Math.floor(i / cols) * ch }, select: false }),
+  );
+  editor.select(...ids);
+}
+
 /**
  * Place a copy of `node` to the right of the (first) shape showing `anchorNodeId`, stacked below
  * earlier siblings, or at the viewport centre when the anchor is not on the canvas.

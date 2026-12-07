@@ -59,6 +59,10 @@ export interface NodeFilter {
   query: string;
   type: string | null;
   task: string | null;
+  /** Any of these tasks (multi-select); overrides `task` when non-empty. */
+  tasks?: string[];
+  /** Any of these node types (multi-select); overrides `type` when non-empty. */
+  types?: string[];
   /** Keep only nodes with an id in this set ("on canvas") or only those without ("not on canvas"). */
   placed?: { ids: Set<string>; want: boolean } | null;
   /** Any extra predicate, e.g. the quality filters. */
@@ -70,7 +74,9 @@ export function searchNodes(index: GraphIndex, f: NodeFilter, limit = 200): { to
   const pool = index.data.nodes.filter(
     (n) =>
       (!f.type || n.type === f.type) &&
+      (!f.types?.length || f.types.includes(n.type)) &&
       (!f.task || n.tasks.includes(f.task)) &&
+      (!f.tasks?.length || f.tasks.some((t) => n.tasks.includes(t))) &&
       (!f.placed || f.placed.ids.has(n.id) === f.placed.want) &&
       (!f.match || f.match(n)),
   );

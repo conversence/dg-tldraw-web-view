@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState, type PointerEvent as 
 import type { Editor } from "tldraw";
 import type { GraphNode } from "@dg/shared";
 import { searchNodes } from "@/lib/graph";
-import { addNodeShape } from "@/lib/canvas";
+import { addNodeShape, addNodeShapes } from "@/lib/canvas";
 import { useGraph } from "./GraphProvider";
 import { useCanvasUi } from "./CanvasUiContext";
 import { PlacedBadge, TypePill } from "./PanelBits";
@@ -24,9 +24,11 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
   const { index, error } = useGraph();
   const { openNode } = useCanvasUi();
   const [query, setQuery] = useState("");
-  const [type, setType] = useState<string | null>(null);
-  const [task, setTask] = useState<string | null>(null);
-  const [placement, setPlacement] = useState<Placement>("all");
+  const [types, setTypes] = useState<string[]>([]);
+  const [tasks, setTasks] = useState<string[]>([]);
+  const [onOff, setOnOff] = useState<("on" | "off")[]>([]);
+  // Both ticked, or neither, means no placement filter.
+  const placement: Placement = onOff.length === 1 ? onOff[0] : "all";
   const [qf, setQf] = useState<string[]>([]);
   const match = useMemo(() => {
     const active = QUALITY_FILTERS.filter((f) => qf.includes(f.id));
@@ -43,20 +45,55 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
       index
         ? searchNodes(index, {
             query,
-            type,
-            task,
+            type: null,
+            types,
+            task: null,
+            tasks,
             placed: placement === "all" ? null : { ids: placedIds, want: placement === "on" },
             match,
           })
         : { total: 0, nodes: [] },
-    [index, query, type, task, placement, placedIds, match],
+    [index, query, types, tasks, placement, placedIds, match],
   );
+
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  // A selection the filters hide is dropped, so "Add N" always adds what the list shows (#20).
+  const [shown, setShown] = useState(result.nodes);
+  if (shown !== result.nodes) {
+    setShown(result.nodes);
+    const ids = new Set(result.nodes.map((n) => n.id));
+    if ([...selected].some((id) => !ids.has(id))) setSelected(new Set([...selected].filter((id) => ids.has(id))));
+  }
+  // Shift-click toggles a row; shift-click after an earlier click selects the whole range between them.
+  const shiftSelect = (id: string, range: boolean) => {
+    const ids = result.nodes.map((x) => x.id);
+    const from = anchor.current;
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const a = from ? ids.indexOf(from) : -1;
+      const b = ids.indexOf(id);
+      if (range && a >= 0 && b >= 0) {
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) next.add(ids[i]);
+      } else if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    anchor.current = id;
+  };
+  const picked = result.nodes.filter((n) => selected.has(n.id));
+  const addPicked = () => {
+    if (!index || !editor) return;
+    addNodeShapes(editor, index, picked);
+    setSelected(new Set());
+    anchor.current = null;
+  };
 
   const drag = useRowDrag(editor, (n, at) => index && editor && addNodeShape(editor, index, n, { at }));
 
   if (!index) return <p className="text-sm text-[var(--dg-muted)]">{error ? `Graph failed to load: ${error}` : "Loading graph…"}</p>;
 
-  const filtered = Boolean(query || type || task || placement !== "all" || qf.length);
+  const filtered = Boolean(query || types.length || tasks.length || onOff.length || qf.length);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-2 border-b border-[var(--dg-line)] px-4 pb-3 pt-3">
@@ -82,69 +119,45 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
           )}
         </div>
 
-        <div className="flex flex-wrap gap-1">
-          <Chip label="All types" color="#6b7280" selected={type === null} onClick={() => setType(null)} />
-          {index.data.nodeTypes.map((t) => (
-            <Chip key={t.id} label={t.label} color={t.color} selected={type === t.id} onClick={() => setType(type === t.id ? null : t.id)} />
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <label className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="text-[var(--dg-muted)]">Task</span>
-            <select
-              value={task ?? ""}
-              onChange={(e) => setTask(e.target.value || null)}
-              className="min-w-0 flex-1 rounded-md border border-[var(--dg-line)] bg-white px-1.5 py-1 text-xs"
-            >
-              <option value="">All tasks</option>
-              {(index.data.tasks ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label} ({t.count})
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex overflow-hidden rounded-md border border-[var(--dg-line)] bg-white" role="radiogroup" aria-label="Placement">
-            {([
-              ["all", "All"],
-              ["on", "On canvas"],
-              ["off", "Not on canvas"],
-            ] as const).map(([v, label]) => (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <FilterMenu
+            label="Type"
+            options={index.data.nodeTypes.map((t) => ({ key: t.id, label: t.label }))}
+            selected={types}
+            onToggle={(k) => setTypes(types.includes(k) ? types.filter((x) => x !== k) : [...types, k])}
+            onClear={() => setTypes([])}
+          />
+          <FilterMenu
+            label="Trust signals"
+            options={QUALITY_FILTERS.map((f) => ({ key: f.id, label: f.label, title: f.title }))}
+            selected={qf}
+            onToggle={(k) => setQf(qf.includes(k) ? qf.filter((x) => x !== k) : [...qf, k])}
+            onClear={() => setQf([])}
+          />
+          <FilterMenu
+            label="Task"
+            options={(index.data.tasks ?? []).map((t) => ({ key: t.id, label: `${t.label} (${t.count})` }))}
+            selected={tasks}
+            onToggle={(k) => setTasks(tasks.includes(k) ? tasks.filter((x) => x !== k) : [...tasks, k])}
+            onClear={() => setTasks([])}
+          />
+          <div className="flex items-center overflow-hidden rounded-full border border-[var(--dg-line)] bg-white text-xs font-semibold" role="group" aria-label="On or off canvas">
+            <span className="px-3 py-1 text-[var(--dg-muted)]">Canvas</span>
+            {(["on", "off"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
-                role="radio"
-                aria-checked={placement === v}
-                onClick={() => setPlacement(v)}
-                className={`px-2 py-1 ${placement === v ? "bg-[var(--dg-ink)] text-white" : "text-[var(--dg-muted)] hover:bg-[var(--dg-bg)]"}`}
+                aria-pressed={onOff.includes(v)}
+                title={v === "on" ? "Only nodes already on the canvas" : "Only nodes not on the canvas yet"}
+                onClick={() => setOnOff(onOff.includes(v) ? [] : [v])}
+                className={`border-l border-[var(--dg-line)] px-2.5 py-1 ${
+                  onOff.includes(v) ? "bg-[var(--dg-ink)] text-white" : "text-[var(--dg-muted)] hover:bg-[var(--dg-bg)]"
+                }`}
               >
-                {label}
+                {v === "on" ? "On" : "Off"}
               </button>
             ))}
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Quality filters">
-          <span className="mr-0.5 text-[var(--dg-muted)]">Quality</span>
-          {QUALITY_FILTERS.map((f) => {
-            const on = qf.includes(f.id);
-            return (
-              <button
-                key={f.id}
-                type="button"
-                aria-pressed={on}
-                title={f.title}
-                onClick={() => setQf(on ? qf.filter((x) => x !== f.id) : [...qf, f.id])}
-                className={`rounded-full border px-2 py-0.5 text-[11px] ${
-                  on ? "border-[var(--dg-ink)] bg-[var(--dg-ink)] text-white" : "border-[var(--dg-line)] bg-white text-[var(--dg-muted)] hover:text-[var(--dg-ink)]"
-                }`}
-              >
-                {on ? "✓ " : ""}
-                {f.label}
-              </button>
-            );
-          })}
         </div>
 
         <div className="flex items-center justify-between text-xs text-[var(--dg-muted)]">
@@ -158,9 +171,9 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
               className="underline"
               onClick={() => {
                 setQuery("");
-                setType(null);
-                setTask(null);
-                setPlacement("all");
+                setTypes([]);
+                setTasks([]);
+                setOnOff([]);
                 setQf([]);
               }}
             >
@@ -170,7 +183,7 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
         </div>
       </div>
 
-      <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
+      <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-4 py-3">
         {result.nodes.length === 0 && <li className="text-sm text-[var(--dg-muted)]">No matching nodes.</li>}
         {result.nodes.map((n) => {
           const t = index.typesById.get(n.type);
@@ -178,15 +191,24 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
           return (
             <li
               key={n.id}
-              onPointerDown={(e) => drag.onPointerDown(e, n, t?.color ?? "#374151")}
-              className="flex cursor-grab items-start gap-2 rounded-md border border-[var(--dg-line)] bg-white px-2 py-1.5 hover:border-[#cfcabd] active:cursor-grabbing"
-              title="Drag onto the canvas, or click to read"
+              onPointerDown={(e) => {
+                if (e.shiftKey) {
+                  e.preventDefault();
+                  shiftSelect(n.id, anchor.current !== null && selected.size > 0 && !selected.has(n.id));
+                  return;
+                }
+                drag.onPointerDown(e, n, t?.color ?? "#374151");
+              }}
+              className={`flex cursor-grab items-start gap-2 rounded-md border px-2 py-1.5 active:cursor-grabbing ${
+                selected.has(n.id) ? "border-[var(--dg-accent)] bg-[var(--dg-bg)]" : "border-[var(--dg-line)] bg-white hover:border-[#cfcabd]"
+              }`}
+              title="Drag onto the canvas, click to read, shift-click to select several"
             >
               <TypePill label={t?.prefix ?? n.type} color={t?.color ?? "#374151"} small />
               <div className="min-w-0 flex-1">
                 <button
                   type="button"
-                  onClick={() => !drag.justDragged() && openNode(n.id)}
+                  onClick={(e) => !e.shiftKey && !drag.justDragged() && openNode(n.id)}
                   className="block text-left text-xs leading-snug hover:underline"
                 >
                   {n.label}
@@ -210,22 +232,101 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
           );
         })}
       </ul>
+      {picked.length > 0 && (
+        <div className="flex items-center gap-2 border-t border-[var(--dg-line)] bg-white px-4 py-2 text-xs">
+          <button type="button" onClick={addPicked} className="rounded-full bg-[var(--dg-ink)] px-3 py-1 font-semibold text-white">
+            Add {picked.length} to canvas
+          </button>
+          <button type="button" onClick={() => setSelected(new Set())} className="font-semibold text-[var(--dg-accent)] hover:underline">
+            Clear
+          </button>
+        </div>
+      )}
       <DragGhost state={drag.ghost} />
     </div>
   );
 });
 
-function Chip({ label, color, selected, onClick }: { label: string; color: string; selected: boolean; onClick: () => void }) {
+const MENU_W = 256;
+const MENU_INSET = 8;
+
+/** A multi-select dropdown pill: the same control the LIVES graph page uses for Trust signals and Evaluative task. */
+function FilterMenu({
+  label,
+  options,
+  selected,
+  onToggle,
+  onClear,
+}: {
+  label: string;
+  options: { key: string; label: string; title?: string }[];
+  selected: string[];
+  onToggle: (key: string) => void;
+  onClear: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Where the menu sits: it must stay inside the side panel, which hides sideways overflow (#19).
+  const [place, setPlace] = useState({ left: 0, width: MENU_W });
+  const ref = useRef<HTMLDivElement>(null);
+  const toggle = () => {
+    const pill = ref.current?.getBoundingClientRect();
+    const panel = ref.current?.closest("aside")?.getBoundingClientRect();
+    if (!open && pill && panel) {
+      const width = Math.min(MENU_W, panel.width - 2 * MENU_INSET);
+      // Shift left just enough to end inside the panel, but never past its left edge.
+      const shift = Math.min(0, panel.right - MENU_INSET - (pill.left + width));
+      setPlace({ left: Math.max(shift, panel.left + MENU_INSET - pill.left), width });
+    }
+    setOpen((o) => !o);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={selected}
-      className="rounded-full border px-2 py-px text-[11px] font-medium"
-      style={selected ? { background: color, borderColor: color, color: "#fff" } : { borderColor: color, color }}
-    >
-      {label}
-    </button>
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+          selected.length ? "border-[var(--dg-ink)] bg-[var(--dg-ink)] text-white" : "border-[var(--dg-line)] bg-white text-[var(--dg-muted)] hover:bg-[var(--dg-bg)]"
+        }`}
+      >
+        {label}
+        {selected.length > 0 && <span>{selected.length}</span>}
+        <span aria-hidden className="text-[0.6rem]">▾</span>
+      </button>
+      {open && (
+        <div
+          style={{ left: place.left, width: place.width }}
+          className={`absolute z-20 mt-1 max-h-80 overflow-y-auto rounded-md border border-[var(--dg-line)] bg-white p-2 shadow-md`}
+        >
+          {selected.length > 0 && (
+            <button type="button" onClick={onClear} className="mb-1.5 text-xs font-semibold text-[var(--dg-accent)] hover:underline">
+              Clear ({selected.length})
+            </button>
+          )}
+          <ul className="space-y-0.5">
+            {options.map((o) => (
+              <li key={o.key}>
+                <label title={o.title} className="flex cursor-pointer items-start gap-2 rounded px-1 py-0.5 text-xs hover:bg-[var(--dg-bg)]">
+                  <input type="checkbox" checked={selected.includes(o.key)} onChange={() => onToggle(o.key)} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{o.label}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 

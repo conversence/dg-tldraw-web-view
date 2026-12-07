@@ -245,7 +245,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
         {/* With only the figure open the card is auto-height, so the full text already shows. */}
         {!compact && ((overflowing && !autoHeight) || expanded) && (
           <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 10px 6px", flexShrink: 0 }}>
-            <button type="button" {...stop} onClick={toggleExpanded} style={{ ...btnStyle("#6b7280"), border: "none", textDecoration: "underline", padding: 0 }}>
+            <button type="button" className="dg-hover-underline" {...stop} onClick={toggleExpanded} style={{ ...btnStyle("#6b7280"), border: "none", padding: 0 }}>
               {expanded ? "Hide" : "Show more"}
             </button>
           </div>
@@ -269,6 +269,7 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
             {citekey ? (
               <button
                 type="button"
+                className="dg-hover-underline"
                 {...stop}
                 onClick={() => source && openNode(source.id)}
                 disabled={!source}
@@ -282,8 +283,6 @@ function DiscourseNodeCard({ shape }: { shape: DiscourseNodeShape }) {
                   color,
                   fontSize: 11,
                   textAlign: "left",
-                  textDecoration: source ? "underline" : "none",
-                  textUnderlineOffset: 2,
                   cursor: source ? "pointer" : "default",
                   overflow: "hidden",
                   textOverflow: "ellipsis",

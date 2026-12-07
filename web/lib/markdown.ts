@@ -33,6 +33,56 @@ function collapseSections(root: Element, pattern: RegExp) {
   }
 }
 
+/**
+ * The "AI use" block (a `<details class="provenance-quiet">` on source pages, an `> [!info]- AI use:` callout on
+ * node pages) is a long table. Make it a closed, quiet fold like Metadata, and turn each table row into a small
+ * key and value list so nothing needs a sideways scroll.
+ */
+function quietAiUse(root: Element) {
+  const doc = root.ownerDocument;
+  for (const el of Array.from(root.querySelectorAll("details.provenance-quiet, blockquote"))) {
+    const isDetails = el.tagName === "DETAILS";
+    const head = isDetails ? el.querySelector(":scope > summary") : el.querySelector(":scope > p:first-child > strong:first-child");
+    const title = head?.textContent?.trim() ?? "";
+    if (!/^AI use\b/i.test(title)) continue;
+    const details = doc.createElement("details");
+    details.className = "dg-fold dg-quiet";
+    const summary = doc.createElement("summary");
+    summary.textContent = title;
+    details.append(summary);
+    for (const child of Array.from(el.children)) {
+      if (child === head || child.contains(head) && !isDetails) continue;
+      details.append(child);
+    }
+    for (const table of Array.from(details.querySelectorAll("table"))) {
+      const heads = Array.from(table.querySelectorAll("thead th")).map((h) => h.textContent?.trim() ?? "");
+      const list = doc.createElement("div");
+      list.className = "dg-ai-rows";
+      for (const tr of Array.from(table.querySelectorAll("tbody tr"))) {
+        const cells = Array.from(tr.children);
+        const row = doc.createElement("div");
+        row.className = "dg-ai-row";
+        const name = doc.createElement("div");
+        name.className = "dg-ai-name";
+        name.innerHTML = cells[0]?.innerHTML ?? "";
+        row.append(name);
+        const dl = doc.createElement("dl");
+        cells.slice(1).forEach((c, i) => {
+          const dt = doc.createElement("dt");
+          dt.textContent = heads[i + 1] ?? "";
+          const dd = doc.createElement("dd");
+          dd.innerHTML = c.innerHTML;
+          dl.append(dt, dd);
+        });
+        row.append(dl);
+        list.append(row);
+      }
+      table.replaceWith(list);
+    }
+    el.replaceWith(details);
+  }
+}
+
 const origins = new WeakMap<GraphIndex, string | null>();
 /** The site the node pages come from (e.g. https://living-evidence-synthesis.vercel.app), from node URLs. */
 function siteOrigin(index: GraphIndex): string | null {
@@ -56,6 +106,7 @@ export function renderMarkdown(md: string, index: GraphIndex | null, opts: { col
   const doc = new DOMParser().parseFromString(`<div>${clean}</div>`, "text/html");
   const root = doc.body.firstElementChild!;
   if (opts.collapse) collapseSections(root, opts.collapse);
+  quietAiUse(root);
   if (!index) return root.innerHTML;
   // Node content comes from the LIVES site, where links like "/nodes/EVD-364" are site-relative.
   // Resolve those against the site, not this app (they would 404 here).

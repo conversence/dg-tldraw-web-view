@@ -39,7 +39,8 @@ body {
   border-radius: 0 6px 6px 0;
 }
 .dg-prose a { color: var(--dg-accent); text-decoration: underline; text-underline-offset: 2px; }
-.dg-prose a[data-node-id] { text-decoration-style: dotted; }
+.dg-prose a[data-node-id] { text-decoration: none; }
+.dg-prose a[data-node-id]:hover, .dg-prose a[data-node-id]:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
 .dg-prose img { max-width: 100%; border: 1px solid var(--dg-line); border-radius: 6px; margin: 0.4em 0; }
 .dg-prose code { font-size: 0.85em; background: #f1efe8; padding: 0.1em 0.3em; border-radius: 4px; }
 .dg-prose pre { background: #f1efe8; padding: 0.7em; border-radius: 6px; overflow: auto; }
@@ -63,3 +64,22 @@ details.dg-fold[open] > summary::before { transform: rotate(90deg); }
 details.dg-fold > summary:hover { color: var(--dg-ink); }
 .dg-prose details.dg-fold { margin-top: 1rem; }
 .dg-prose details.dg-fold > summary { font-weight: 600; font-size: 1.05rem; }
+
+/* No sideways scrolling in the side panel: long words, tables, code and images wrap or shrink to the panel. */
+.dg-prose { overflow-wrap: anywhere; }
+.dg-prose table { width: 100%; table-layout: fixed; }
+.dg-prose pre { white-space: pre-wrap; overflow-x: hidden; }
+.dg-prose img { height: auto; }
+
+/* The AI use block: closed by default, quiet like Metadata, each model a small key and value list. */
+.dg-prose details.dg-quiet { margin-top: 1rem; border-top: 1px solid var(--dg-line); padding-top: 0.75rem; font-size: 0.75rem; color: var(--dg-muted); }
+.dg-prose details.dg-quiet > summary { font-size: 0.75rem; font-weight: 600; }
+.dg-ai-row { margin-top: 0.6rem; }
+.dg-ai-name { font-weight: 600; color: var(--dg-ink); }
+.dg-ai-row dl { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.75rem; margin-top: 0.2rem; }
+.dg-ai-row dt { white-space: nowrap; }
+.dg-ai-row dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Node links and card links are not underlined until hovered or focused (JP, 2026-12-07). */
+.dg-hover-underline { text-decoration: none; text-underline-offset: 2px; }
+.dg-hover-underline:not(:disabled):hover, .dg-hover-underline:not(:disabled):focus-visible { text-decoration: underline; }
