@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState, type PointerEvent as 
 import type { Editor } from "tldraw";
 import type { GraphNode } from "@dg/shared";
 import { searchNodes } from "@/lib/graph";
-import { addNodeShape, addNodeShapes } from "@/lib/canvas";
+import { addNodeShape, addNodeShapes, placeAllNodes } from "@/lib/canvas";
 import { useGraph } from "./GraphProvider";
 import { useCanvasUi } from "./CanvasUiContext";
 import { PlacedBadge, TypePill } from "./PanelBits";
@@ -165,21 +165,32 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
             {result.total} {result.total === 1 ? "node" : "nodes"}
             {result.total > result.nodes.length && ` · showing ${result.nodes.length}`}
           </span>
-          {filtered && (
+          <span className="flex items-center gap-2">
+            {filtered && (
+              <button
+                type="button"
+                className="underline"
+                onClick={() => {
+                  setQuery("");
+                  setTypes([]);
+                  setTasks([]);
+                  setOnOff([]);
+                  setQf([]);
+                }}
+              >
+                Clear filters
+              </button>
+            )}
             <button
               type="button"
-              className="underline"
-              onClick={() => {
-                setQuery("");
-                setTypes([]);
-                setTasks([]);
-                setOnOff([]);
-                setQf([]);
-              }}
+              disabled={!editor}
+              onClick={() => editor && placeAllNodes(editor, index)}
+              className="rounded border border-[var(--dg-line)] px-2 py-0.5 hover:bg-[var(--dg-bg)] disabled:opacity-50"
+              title="Place every node not on the canvas yet, with the relations between them"
             >
-              Clear filters
+              Place all
             </button>
-          )}
+          </span>
         </div>
       </div>
 
