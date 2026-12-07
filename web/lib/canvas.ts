@@ -1,5 +1,19 @@
-import { createShapeId, type Editor, type TLShapeId, type VecLike } from "tldraw";
-import { DISCOURSE_NODE_SHAPE, defaultNodeShapeSize, type DiscourseNodeShape, type GraphNode } from "@dg/shared";
+import {
+  createShapeId,
+  toRichText,
+  type Editor,
+  type TLArrowBinding,
+  type TLArrowShape,
+  type TLShapeId,
+  type VecLike,
+} from "tldraw";
+import {
+  DISCOURSE_NODE_SHAPE,
+  defaultNodeShapeSize,
+  type DiscourseNodeShape,
+  type GraphNode,
+  type GraphRelation,
+} from "@dg/shared";
 import type { GraphIndex } from "./graph";
 
 /** Every discourse-node shape on the current page, grouped by node id (a node can be placed more than once). */
@@ -35,7 +49,6 @@ export function addNodeShape(
   node: GraphNode,
   opts: { at?: VecLike; near?: VecLike; select?: boolean } = {},
 ): TLShapeId {
-  const type = index.typesById.get(node.type);
   const { w, h } = defaultNodeShapeSize(node.type);
   let x: number, y: number;
   if (opts.at) {
@@ -50,12 +63,21 @@ export function addNodeShape(
     x = c.x - w / 2 + n * 24;
     y = c.y - h / 2 + n * 24;
   }
+  const id = addNodeShapeWithoutArrows(editor, index, node, { x, y });
+  drawRelationArrows(editor, index, new Set([node.id]));
+  if (opts.select !== false) editor.select(id);
+  return id;
+}
+
+function addNodeShapeWithoutArrows(editor: Editor, index: GraphIndex, node: GraphNode, at: VecLike): TLShapeId {
+  const type = index.typesById.get(node.type);
+  const { w, h } = defaultNodeShapeSize(node.type);
   const id = createShapeId();
   editor.createShape<DiscourseNodeShape>({
     id,
     type: DISCOURSE_NODE_SHAPE,
-    x,
-    y,
+    x: at.x,
+    y: at.y,
     props: {
       w,
       h,
@@ -70,8 +92,95 @@ export function addNodeShape(
       showQuality: false,
     },
   });
-  if (opts.select !== false) editor.select(id);
   return id;
+}
+
+const BEND_STEP = 60;
+
+/**
+ * Arrows between the same two nodes would overlap, so each one curves by a different
+ * amount: alternately to either side, further for each pair. A bend is measured along
+ * the arrow's direction, so it is flipped for arrows going the other way.
+ */
+function bendFor(index: GraphIndex, relation: GraphRelation): number {
+  const pair = (r: GraphRelation) => [r.source, r.destination].sort().join(" ");
+  const siblings = index.data.relations
+    .filter((r) => pair(r) === pair(relation))
+    .map((r) => r.id)
+    .sort();
+  if (siblings.length < 2) return 0;
+  const i = siblings.indexOf(relation.id);
+  const side = i % 2 === 0 ? 1 : -1;
+  const direction = relation.source < relation.destination ? 1 : -1;
+  return BEND_STEP * (Math.floor(i / 2) + 1) * side * direction;
+}
+
+/** The relations that already have an arrow on the current page, by relation id. */
+function relationArrowsOnPage(editor: Editor): Set<string> {
+  const out = new Set<string>();
+  for (const s of editor.getCurrentPageShapes()) {
+    const relationId = s.type === "arrow" ? s.meta.relationId : undefined;
+    if (typeof relationId === "string") out.add(relationId);
+  }
+  return out;
+}
+
+function addRelationArrow(
+  editor: Editor,
+  index: GraphIndex,
+  relation: GraphRelation,
+  ends: { source: DiscourseNodeShape; destination: DiscourseNodeShape },
+) {
+  const from = editor.getShapePageBounds(ends.source.id)?.center;
+  const to = editor.getShapePageBounds(ends.destination.id)?.center;
+  if (!from || !to) return;
+  const id = createShapeId();
+  editor.createShape<TLArrowShape>({
+    id,
+    type: "arrow",
+    x: from.x,
+    y: from.y,
+    meta: { relationId: relation.id },
+    props: {
+      start: { x: 0, y: 0 },
+      end: { x: to.x - from.x, y: to.y - from.y },
+      richText: toRichText(index.relationTypesById.get(relation.type)?.label ?? relation.type),
+      bend: bendFor(index, relation),
+    },
+  });
+  const binding = (terminal: "start" | "end", toId: TLShapeId) => ({
+    type: "arrow" as const,
+    fromId: id,
+    toId,
+    props: {
+      terminal,
+      normalizedAnchor: { x: 0.5, y: 0.5 },
+      isExact: false,
+      isPrecise: false,
+      snap: "none",
+    } satisfies TLArrowBinding["props"],
+  });
+  editor.createBindings([binding("start", ends.source.id), binding("end", ends.destination.id)]);
+}
+
+/**
+ * Draw an arrow, labelled with the relation type and attached to both cards, for each
+ * relation whose two ends are on the page and that has no arrow yet. With `nodeIds`, only
+ * relations touching those nodes are drawn. A relation keeps its arrow across placements,
+ * so it is never drawn twice; an arrow someone deleted comes back only when one of its
+ * ends is placed again. When a node has several cards, the arrow attaches to the first.
+ */
+export function drawRelationArrows(editor: Editor, index: GraphIndex, nodeIds?: Set<string>) {
+  const shapes = nodeShapesOnPage(editor);
+  const drawn = relationArrowsOnPage(editor);
+  for (const relation of index.data.relations) {
+    if (drawn.has(relation.id)) continue;
+    if (nodeIds && !nodeIds.has(relation.source) && !nodeIds.has(relation.destination)) continue;
+    const source = shapes.get(relation.source)?.[0];
+    const destination = shapes.get(relation.destination)?.[0];
+    if (source && destination && source !== destination)
+      addRelationArrow(editor, index, relation, { source, destination });
+  }
 }
 
 /** Place several nodes in a grid centred on the viewport, then select them all. */
@@ -86,10 +195,13 @@ export function addNodeShapes(editor: Editor, index: GraphIndex, nodes: GraphNod
   const c = editor.getViewportPageBounds().center;
   const x0 = c.x - (cols * cw - gap) / 2;
   const y0 = c.y - (rows * ch - gap) / 2;
-  const ids = nodes.map((n, i) =>
-    addNodeShape(editor, index, n, { near: { x: x0 + (i % cols) * cw, y: y0 + Math.floor(i / cols) * ch }, select: false }),
-  );
-  editor.select(...ids);
+  editor.run(() => {
+    const ids = nodes.map((n, i) =>
+      addNodeShapeWithoutArrows(editor, index, n, { x: x0 + (i % cols) * cw, y: y0 + Math.floor(i / cols) * ch }),
+    );
+    drawRelationArrows(editor, index, new Set(nodes.map((n) => n.id)));
+    editor.select(...ids);
+  });
 }
 
 /**
