@@ -183,6 +183,43 @@ export function drawRelationArrows(editor: Editor, index: GraphIndex, nodeIds?: 
   }
 }
 
+/**
+ * Place every node of the graph that is not on the page yet, in a grid grouped by type,
+ * to the right of what is already there, then draw the relations between them.
+ */
+export function placeAllNodes(editor: Editor, index: GraphIndex) {
+  const shapes = nodeShapesOnPage(editor);
+  const typeOrder = new Map(index.data.nodeTypes.map((t, i) => [t.id, i]));
+  const missing = index.data.nodes
+    .filter((n) => !shapes.has(n.id))
+    .sort((a, b) => (typeOrder.get(a.type) ?? 0) - (typeOrder.get(b.type) ?? 0) || a.label.localeCompare(b.label));
+  if (!missing.length) return;
+  const sizes = missing.map((n) => defaultNodeShapeSize(n.type));
+  const w = Math.max(...sizes.map((s) => s.w));
+  const h = Math.max(...sizes.map((s) => s.h));
+  const gapX = 120;
+  const gapY = 100;
+  const columns = Math.ceil(Math.sqrt(missing.length));
+  const placed = editor.getCurrentPageBounds();
+  const origin = placed
+    ? { x: placed.maxX + gapX, y: placed.minY }
+    : (() => {
+        const c = editor.getViewportPageBounds().center;
+        const rows = Math.ceil(missing.length / columns);
+        return { x: c.x - (columns * (w + gapX)) / 2, y: c.y - (rows * (h + gapY)) / 2 };
+      })();
+  editor.run(() => {
+    missing.forEach((node, i) => {
+      addNodeShapeWithoutArrows(editor, index, node, {
+        x: origin.x + (i % columns) * (w + gapX),
+        y: origin.y + Math.floor(i / columns) * (h + gapY),
+      });
+    });
+    drawRelationArrows(editor, index);
+  });
+  editor.zoomToFit({ animation: { duration: 250 } });
+}
+
 /** Place several nodes in a grid centred on the viewport, then select them all. */
 export function addNodeShapes(editor: Editor, index: GraphIndex, nodes: GraphNode[]) {
   if (!nodes.length) return;
