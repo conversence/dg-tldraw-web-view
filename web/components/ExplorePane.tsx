@@ -58,6 +58,13 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  // A selection the filters hide is dropped, so "Add N" always adds what the list shows (#20).
+  const [shown, setShown] = useState(result.nodes);
+  if (shown !== result.nodes) {
+    setShown(result.nodes);
+    const ids = new Set(result.nodes.map((n) => n.id));
+    if ([...selected].some((id) => !ids.has(id))) setSelected(new Set([...selected].filter((id) => ids.has(id))));
+  }
   // Shift-click toggles a row; shift-click after an earlier click selects the whole range between them.
   const shiftSelect = (id: string, range: boolean) => {
     const ids = result.nodes.map((x) => x.id);
@@ -240,6 +247,9 @@ export const ExplorePane = forwardRef<HTMLInputElement, {
   );
 });
 
+const MENU_W = 256;
+const MENU_INSET = 8;
+
 /** A multi-select dropdown pill: the same control the LIVES graph page uses for Trust signals and Evaluative task. */
 function FilterMenu({
   label,
@@ -255,7 +265,20 @@ function FilterMenu({
   onClear: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Where the menu sits: it must stay inside the side panel, which hides sideways overflow (#19).
+  const [place, setPlace] = useState({ left: 0, width: MENU_W });
   const ref = useRef<HTMLDivElement>(null);
+  const toggle = () => {
+    const pill = ref.current?.getBoundingClientRect();
+    const panel = ref.current?.closest("aside")?.getBoundingClientRect();
+    if (!open && pill && panel) {
+      const width = Math.min(MENU_W, panel.width - 2 * MENU_INSET);
+      // Shift left just enough to end inside the panel, but never past its left edge.
+      const shift = Math.min(0, panel.right - MENU_INSET - (pill.left + width));
+      setPlace({ left: Math.max(shift, panel.left + MENU_INSET - pill.left), width });
+    }
+    setOpen((o) => !o);
+  };
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
@@ -271,7 +294,7 @@ function FilterMenu({
     <div className="relative" ref={ref}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
         aria-expanded={open}
         className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
           selected.length ? "border-[var(--dg-ink)] bg-[var(--dg-ink)] text-white" : "border-[var(--dg-line)] bg-white text-[var(--dg-muted)] hover:bg-[var(--dg-bg)]"
@@ -282,7 +305,10 @@ function FilterMenu({
         <span aria-hidden className="text-[0.6rem]">▾</span>
       </button>
       {open && (
-        <div className="absolute left-0 z-20 mt-1 max-h-80 w-64 max-w-[80vw] overflow-y-auto rounded-md border border-[var(--dg-line)] bg-white p-2 shadow-md">
+        <div
+          style={{ left: place.left, width: place.width }}
+          className={`absolute z-20 mt-1 max-h-80 overflow-y-auto rounded-md border border-[var(--dg-line)] bg-white p-2 shadow-md`}
+        >
           {selected.length > 0 && (
             <button type="button" onClick={onClear} className="mb-1.5 text-xs font-semibold text-[var(--dg-accent)] hover:underline">
               Clear ({selected.length})

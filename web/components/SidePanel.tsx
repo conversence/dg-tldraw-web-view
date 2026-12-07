@@ -50,6 +50,17 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
     drag.current = null;
     localStorage.setItem("dg-panel-width", String(w));
   };
+  // Keyboard resize (#21): arrows move the edge (Shift for bigger steps), Home and End jump to the limits.
+  const keyResize = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 80 : 20;
+    const next =
+      e.key === "ArrowLeft" ? width + step : e.key === "ArrowRight" ? width - step : e.key === "Home" ? 320 : e.key === "End" ? 900 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const w = clampWidth(next);
+    setWidth(w);
+    localStorage.setItem("dg-panel-width", String(w));
+  };
 
   // "/" opens Explore and focuses the search box, unless the user is typing somewhere.
   useEffect(() => {
@@ -89,12 +100,17 @@ export function SidePanel({ editor }: { editor: Editor | null }) {
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize the side panel"
-        title="Drag to resize"
+        aria-valuenow={width}
+        aria-valuemin={320}
+        aria-valuemax={900}
+        tabIndex={0}
+        title="Drag to resize, or focus and use the arrow keys"
+        onKeyDown={keyResize}
         onPointerDown={startResize}
         onPointerMove={moveResize}
         onPointerUp={endResize}
         onPointerCancel={endResize}
-        className="absolute inset-y-0 left-0 z-30 w-1.5 cursor-col-resize touch-none hover:bg-[var(--dg-accent)]/30"
+        className="absolute inset-y-0 left-0 z-30 w-1.5 cursor-col-resize touch-none outline-none hover:bg-[var(--dg-accent)]/30 focus-visible:bg-[var(--dg-accent)]/50"
       />
       <div className="flex items-end border-b border-[var(--dg-line)] px-2" role="tablist">
         {TABS.map((t) => (
