@@ -168,7 +168,8 @@ function addRelationArrow(
  * relation whose two ends are on the page and that has no arrow yet. With `nodeIds`, only
  * relations touching those nodes are drawn. A relation keeps its arrow across placements,
  * so it is never drawn twice; an arrow someone deleted comes back only when one of its
- * ends is placed again. When a node has several cards, the arrow attaches to the first.
+ * ends is placed again. When a node has several cards, the arrow attaches to the first, and
+ * moves to the next one when that card is deleted (see keepRelationArrowsOnDelete).
  */
 export function drawRelationArrows(editor: Editor, index: GraphIndex, nodeIds?: Set<string>) {
   const shapes = nodeShapesOnPage(editor);
@@ -230,4 +231,37 @@ export function showNodeOnCanvas(editor: Editor, index: GraphIndex, node: GraphN
     return first.id;
   }
   return addNodeShapeNextTo(editor, index, node, anchorNodeId);
+}
+
+/**
+ * Keep relation arrows in step with deleted cards: when someone deletes a card, its relation
+ * arrows go with it, and any relation whose node still has another card on the page is drawn
+ * again on that card. Arrows people drew themselves are left alone. Deletes made by other
+ * people in a synced room are skipped, since their own client already did this. Returns a
+ * function that removes the handlers.
+ */
+export function keepRelationArrowsOnDelete(editor: Editor, index: GraphIndex): () => void {
+  // tldraw has already unbound the arrows from the deleted card by the time any handler of
+  // ours runs, so the arrows to remove are this node's relation arrows that are no longer
+  // attached at both ends. After-delete handlers run once the whole deletion is done, so
+  // cards deleted together are all gone before any arrow is redrawn.
+  return editor.sideEffects.registerAfterDeleteHandler("shape", (shape, source) => {
+    if (source !== "user" || shape.type !== DISCOURSE_NODE_SHAPE) return;
+    const nodeId = (shape as DiscourseNodeShape).props.nodeId;
+    const touchesNode = new Set(
+      index.data.relations.filter((r) => r.source === nodeId || r.destination === nodeId).map((r) => r.id),
+    );
+    const detached = editor
+      .getCurrentPageShapes()
+      .filter(
+        (s) =>
+          s.type === "arrow" &&
+          typeof s.meta.relationId === "string" &&
+          touchesNode.has(s.meta.relationId) &&
+          editor.getBindingsFromShape(s.id, "arrow").length < 2,
+      )
+      .map((s) => s.id);
+    if (detached.length) editor.deleteShapes(detached);
+    drawRelationArrows(editor, index, new Set([nodeId]));
+  });
 }

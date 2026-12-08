@@ -6,10 +6,11 @@ import { useSync } from "@tldraw/sync";
 import "tldraw/tldraw.css";
 import { DiscourseNodeShapeUtil } from "./DiscourseNodeShapeUtil";
 import { SidePanel } from "./SidePanel";
-import { GraphProvider } from "./GraphProvider";
+import { GraphProvider, useGraph } from "./GraphProvider";
 import { CanvasUiProvider } from "./CanvasUiContext";
 import { makeAssetStore } from "@/lib/assets";
 import { rememberRoom } from "@/lib/rooms";
+import { keepRelationArrowsOnDelete } from "@/lib/canvas";
 
 const customShapeUtils = [DiscourseNodeShapeUtil];
 
@@ -36,10 +37,18 @@ export default function Canvas({ roomId }: { roomId: string }) {
             )}
           </div>
           <SidePanel editor={editor} />
+          <RelationArrowKeeper editor={editor} />
         </div>
       </CanvasUiProvider>
     </GraphProvider>
   );
+}
+
+/** Removes and redraws relation arrows when cards are deleted; needs both the editor and the graph. */
+function RelationArrowKeeper({ editor }: { editor: TldrawEditor | null }) {
+  const { index } = useGraph();
+  useEffect(() => (editor && index ? keepRelationArrowsOnDelete(editor, index) : undefined), [editor, index]);
+  return null;
 }
 
 type MountProps = { onMount: (editor: TldrawEditor) => void };
